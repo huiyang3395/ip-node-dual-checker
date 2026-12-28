@@ -1,0 +1,731 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="description" content="批量 IP 端点筛查：支持普通 IP、IP:端口#地区、TXT 文件和受信任的 HTTPS API 地址。">
+  <title>IP 安全性与节点可用性双检测器</title>
+  <style>
+    :root {
+      --ink: #17243a;
+      --muted: #6b778b;
+      --line: #e3e8f0;
+      --paper: #f4f7fb;
+      --white: #fff;
+      --blue: #2459d3;
+      --blue-dark: #163f9f;
+      --green: #14845b;
+      --amber: #ad6a0c;
+      --red: #c43d42;
+      --shadow: 0 12px 34px rgba(25, 44, 78, .07);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); background: var(--paper); }
+    button, input, textarea, select { font: inherit; }
+    .shell { max-width: 1440px; margin: 0 auto; padding: 30px 28px 60px; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin-bottom: 26px; }
+    .brand { display: flex; align-items: center; gap: 13px; }
+    .logo { width: 46px; height: 46px; display: grid; place-items: center; border-radius: 14px; background: #e8efff; color: var(--blue); }
+    .logo svg { width: 26px; height: 26px; }
+    h1 { margin: 0; font-size: 22px; letter-spacing: -.4px; }
+    .subtitle { color: var(--muted); font-size: 12px; margin-top: 4px; }
+    .top-right { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; }
+    .status-dot { width: 8px; height: 8px; display: inline-block; border-radius: 50%; background: #a1aab8; margin-right: 6px; }
+    .status-dot.ok { background: #20a06c; box-shadow: 0 0 0 3px #e2f6ec; }
+    .status-dot.bad { background: #d85858; box-shadow: 0 0 0 3px #fdeaea; }
+    .hero { margin-bottom: 22px; }
+    .hero h2 { font-size: clamp(25px, 3vw, 34px); line-height: 1.2; margin: 0 0 9px; letter-spacing: -1px; }
+    .hero p { max-width: 850px; margin: 0; color: var(--muted); line-height: 1.7; font-size: 14px; }
+    .layout { display: grid; grid-template-columns: minmax(320px, 390px) minmax(0, 1fr); gap: 20px; align-items: start; }
+    .left-col, .right-col { min-width: 0; display: grid; gap: 18px; }
+    .card { background: var(--white); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); padding: 20px; }
+    .card-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+    .card-title h3 { font-size: 15px; margin: 0; }
+    .step { display: inline-grid; place-items: center; width: 25px; height: 25px; border-radius: 8px; background: #edf2ff; color: var(--blue); font-weight: 750; font-size: 12px; margin-right: 8px; }
+    .muted { color: var(--muted); }
+    .small { font-size: 12px; line-height: 1.6; }
+    .auth-row { display: flex; gap: 9px; }
+    .field { width: 100%; border: 1px solid #d6deeb; border-radius: 10px; padding: 11px 12px; color: var(--ink); background: #fff; outline: none; min-width: 0; }
+    .field:focus, textarea:focus, select:focus { border-color: #83a3ed; box-shadow: 0 0 0 3px #edf2ff; }
+    button { border: 0; cursor: pointer; transition: transform .08s ease, background .15s ease, opacity .15s ease; }
+    button:active { transform: translateY(1px); }
+    button:disabled { opacity: .45; cursor: not-allowed; transform: none; }
+    .btn { border-radius: 10px; padding: 10px 14px; font-size: 13px; font-weight: 650; white-space: nowrap; }
+    .btn-primary { background: var(--blue); color: #fff; }
+    .btn-primary:hover { background: var(--blue-dark); }
+    .btn-light { background: #f0f3f8; color: #33445f; border: 1px solid #e4e9f1; }
+    .btn-light:hover { background: #e8edf5; }
+    .btn-outline { background: #fff; border: 1px solid #d5deeb; color: #34455f; }
+    .btn-danger { color: #a43a40; background: #fff2f2; border: 1px solid #f5dddd; }
+    .auth-message { margin-top: 10px; padding: 9px 11px; border-radius: 9px; background: #f5f7fa; color: var(--muted); font-size: 12px; line-height: 1.6; }
+    .auth-message.good { background: #eaf8f1; color: #146c4a; }
+    .auth-message.bad { background: #fff0f0; color: #a4363b; }
+    textarea { width: 100%; min-height: 205px; resize: vertical; border: 1px solid #d6deeb; border-radius: 11px; padding: 13px; outline: none; line-height: 1.65; color: var(--ink); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 13px; }
+    .input-tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 11px 0 13px; }
+    .file-label { display: inline-flex; align-items: center; }
+    .file-label input { display: none; }
+    .preview { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+    .preview-pill { background: #f1f4f8; color: #596a83; border-radius: 8px; padding: 6px 9px; font-size: 11px; }
+    .preview-pill strong { color: var(--ink); }
+    .preview-pill.warn { background: #fff4e5; color: #96600f; }
+    .input-hint { font-size: 11px; color: var(--muted); line-height: 1.65; margin: 8px 0 0; }
+    .query-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 15px; }
+    .query-note { color: var(--muted); font-size: 11px; line-height: 1.5; }
+    .query-btn { padding: 12px 18px; min-width: 145px; }
+    .warning { padding: 12px 13px; border: 1px solid #f0dfbd; border-radius: 11px; background: #fff9ed; color: #7e5b1e; font-size: 12px; line-height: 1.65; }
+    .formula { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; background: #f4f6fa; padding: 9px 10px; border-radius: 9px; color: #3b4c66; font-size: 11px; line-height: 1.65; overflow-wrap: anywhere; }
+    .progress-card { display: none; }
+    .progress-card.show { display: block; }
+    .progress-track { background: #edf1f7; height: 7px; border-radius: 99px; overflow: hidden; margin: 12px 0 8px; }
+    .progress-bar { width: 38%; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #4c7ce4, #86a7f5); animation: move 1.15s ease-in-out infinite alternate; }
+    @keyframes move { from { transform: translateX(-30%); } to { transform: translateX(180%); } }
+    .stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
+    .stat { padding: 14px; border: 1px solid var(--line); background: #fbfcfe; border-radius: 12px; min-width: 0; }
+    .stat .number { font-size: 24px; font-weight: 760; letter-spacing: -.7px; }
+    .stat .label { color: var(--muted); font-size: 11px; margin-top: 4px; }
+    .result-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 18px 0 13px; }
+    .toolbar-left, .toolbar-right { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .toolbar-input { width: min(230px, 48vw); padding: 9px 10px; border-radius: 9px; border: 1px solid #d8e0ec; font-size: 12px; outline: none; }
+    select { border: 1px solid #d8e0ec; padding: 9px 10px; border-radius: 9px; color: #35455e; background: #fff; outline: none; font-size: 12px; }
+    .table-wrap { border: 1px solid var(--line); border-radius: 12px; overflow: auto; }
+    table { width: 100%; min-width: 1260px; border-collapse: collapse; font-size: 12px; }
+    thead { background: #f7f9fc; color: #68768b; text-align: left; }
+    th { padding: 12px 11px; border-bottom: 1px solid var(--line); font-size: 11px; font-weight: 700; white-space: nowrap; }
+    td { padding: 12px 11px; border-bottom: 1px solid #edf0f5; vertical-align: top; }
+    tbody tr:last-child td { border-bottom: 0; }
+    tbody tr:hover { background: #fbfcff; }
+    .ip-cell { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-weight: 700; white-space: nowrap; color: #20395e; }
+    .score { font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; }
+    .score.na { color: #9aa4b2; font-size: 12px; font-weight: 600; }
+    .score.good { color: #14845b; }
+    .score.mid { color: #ad6a0c; }
+    .score.bad { color: #c43d42; }
+    .ip-sub { color: #7a8799; font-size: 10px; margin-top: 4px; white-space: normal; max-width: 190px; line-height: 1.45; }
+    .score.good { color: #14845b; }
+    .score.mid { color: #ad6a0c; }
+    .score.bad { color: #c43d42; }
+    .ip-sub { color: #7a8799; font-size: 10px; margin-top: 4px; white-space: normal; max-width: 190px; line-height: 1.45; }
+    .score.good { color: #14845b; }
+    .score.mid { color: #ad6a0c; }
+    .score.bad { color: #c43d42; }
+    .ip-sub { color: #7a8799; font-size: 10px; margin-top: 4px; white-space: normal; max-width: 190px; line-height: 1.45; }
+    .badge { display: inline-flex; align-items: center; margin: 2px 3px 2px 0; padding: 4px 7px; border-radius: 6px; font-size: 10px; line-height: 1.2; white-space: nowrap; background: #eef1f5; color: #576579; }
+    .badge.red { background: #ffeded; color: #b3343b; }
+    .badge.orange { background: #fff0e6; color: #a95019; }
+    .badge.amber { background: #fff6df; color: #8f6411; }
+    .badge.blue { background: #edf3ff; color: #315cb5; }
+    .badge.green { background: #e9f7ef; color: #17724d; }
+    .badge.gray { background: #f0f2f5; color: #697588; }
+    .reason { min-width: 220px; max-width: 320px; color: #66748a; line-height: 1.55; }
+    details { margin-top: 7px; }
+    summary { cursor: pointer; color: var(--blue); font-size: 11px; }
+    pre { white-space: pre-wrap; word-break: break-word; max-width: 520px; max-height: 300px; overflow: auto; background: #f5f7fb; padding: 10px; border-radius: 8px; font-size: 10px; color: #35445c; }
+    .empty { text-align: center; padding: 58px 16px; color: #8190a5; }
+    .empty-icon { width: 48px; height: 48px; display: grid; place-items: center; border-radius: 15px; margin: 0 auto 12px; background: #eef2f8; color: #71819a; font-size: 22px; }
+    .empty strong { display: block; color: #53637b; font-size: 13px; margin-bottom: 6px; }
+    .footer-note { color: #7b8799; font-size: 11px; line-height: 1.7; margin-top: 14px; }
+    .foot-links { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 9px; }
+    a { color: #315db8; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    @media (max-width: 980px) {
+      .layout { grid-template-columns: 1fr; }
+      .left-col { grid-template-columns: 1fr 1fr; align-items: start; }
+      .left-col .input-card { grid-column: 1 / -1; }
+    }
+    @media (max-width: 650px) {
+      .shell { padding: 20px 13px 42px; }
+      .topbar { align-items: flex-start; }
+      .top-right { font-size: 0; }
+      .left-col { display: grid; grid-template-columns: 1fr; }
+      .left-col .input-card { grid-column: auto; }
+      .card { padding: 15px; }
+      .auth-row { flex-direction: column; }
+      .query-row { align-items: stretch; flex-direction: column; }
+      .query-btn { width: 100%; }
+      .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .result-toolbar { align-items: stretch; }
+      .toolbar-left, .toolbar-right { width: 100%; }
+      .toolbar-input { flex: 1; width: 100%; }
+      .toolbar-right select { flex: 1; }
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 20 6v5c0 5-3.4 8.5-8 10-4.6-1.5-8-5-8-10V6l8-3Z"/><path d="m8.5 12 2.2 2.2 4.8-5"/></svg>
+        </div>
+        <div>
+          <h1>IP 安全性与节点可用性双检测器</h1>
+          <div class="subtitle">双检测 · 批量导入 · TCP 连通性 · 延迟与稳定性 · 结果导出</div>
+        </div>
+      </div>
+      <div class="top-right"><span id="connectionDot" class="status-dot"></span><span id="connectionText">尚未连接服务器</span></div>
+    </header>
+
+    <section class="hero">
+      <h2>一次检测一批节点，同时检查安全性与可用性。</h2>
+      <p>粘贴 IP、IP:端口#地区备注、节点列表 API，或上传 TXT。工具分别检查 IP 情报和 TCP 端口可达性；两项结果独立展示。</p>
+    </section>
+
+    <div class="layout">
+      <section class="left-col">
+        <div class="card">
+          <div class="card-title"><h3><span class="step">1</span>连接你的查询服务器</h3><span class="badge gray">首次使用需要</span></div>
+          <div class="small muted" style="margin-bottom:10px">部署到 Cloudflare 后，在这里输入你自己设置的访问口令。IP 数据服务的 API 密钥保存在云端，不会放进网页。</div>
+          <div class="auth-row">
+            <input id="appPassword" class="field" type="password" autocomplete="current-password" placeholder="输入 Cloudflare Worker 访问口令">
+            <button id="connectBtn" class="btn btn-primary">连接</button>
+          </div>
+          <div id="authMessage" class="auth-message">还没有连接。请先按照项目压缩包中的《保姆式部署教程》部署 Worker。</div>
+        </div>
+
+        <div class="card input-card">
+          <div class="card-title"><h3><span class="step">2</span>放入要查询的 IP / 节点</h3><span class="badge blue">情报最多 1,000 个 IP；TCP 最多 100 个节点</span></div>
+          <textarea id="ipInput" spellcheck="false" placeholder="支持以下格式，混合放入也可以：\n\n8.8.8.8\n1.1.1.1:443#🇰🇷 韩国¹\n123.111.169.70:2053#🇰🇷 韩国²\n[2001:db8::1]:443#日本节点\n\n也可以直接放入 HTTPS API 地址：\nhttps://youxuan.sjzt.de5.net/edgetunnel/KR?limit=10"></textarea>
+          <div class="test-options" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;background:#f7f9fc;border:1px solid #e3e8f0;border-radius:11px;padding:12px;margin:12px 0;">
+            <label class="small"><input id="securityCheck" type="checkbox" checked> <strong>检测 IP 安全性</strong><br><span class="muted">查询 ipapi.is 风险情报</span></label>
+            <label class="small"><input id="availabilityCheck" type="checkbox" checked> <strong>检测 TCP 端口可用性</strong><br><span class="muted">实际尝试建立 TCP 连接</span></label>
+            <label class="small">未写端口时默认使用<br><select id="defaultPort" style="margin-top:5px;width:100%"><option value="443" selected>443</option><option value="80">80</option><option value="2053">2053</option><option value="2083">2083</option><option value="2087">2087</option><option value="2096">2096</option><option value="8443">8443</option></select></label>
+            <label class="small">TCP 重复测试次数<br><select id="probeRounds" style="margin-top:5px;width:100%"><option value="3" selected>3 次（推荐）</option><option value="5">5 次（更严格）</option></select></label>
+            <label class="small">单次连接超时<br><select id="probeTimeout" style="margin-top:5px;width:100%"><option value="1200">1.2 秒</option><option value="2000" selected>2 秒（推荐）</option><option value="3000">3 秒</option></select></label>
+          </div>
+          <div class="input-tools">
+            <label class="btn btn-light file-label">导入 TXT 文件<input id="txtFile" type="file" accept=".txt,text/plain"></label>
+            <button id="sampleBtn" class="btn btn-light">填入示例</button>
+            <button id="clearBtn" class="btn btn-outline">清空</button>
+          </div>
+          <div class="preview" aria-live="polite">
+            <span class="preview-pill"><strong id="validCount">0</strong> 个有效节点</span>
+            <span class="preview-pill"><strong id="uniqueIpCount">0</strong> 个不同 IP（计费数）</span>
+            <span class="preview-pill"><strong id="apiCount">0</strong> 个 API 地址</span>
+            <span class="preview-pill warn"><strong id="invalidCount">0</strong> 项格式不正确</span>
+            <span class="preview-pill"><strong id="duplicateCount">0</strong> 个重复节点已去重</span>
+          </div>
+          <div class="input-hint">支持 IPv4、IPv6、IP:端口#国家地区备注、[IPv6]:端口#备注、TXT 和 HTTPS 节点 API。没有端口时使用上方默认端口。相同 IP 的不同端口只查询一次 IP 情报，但会分别测试端口。安全情报最多 1,000 个不同 IP；TCP 测试最多 100 个 IP:端口节点。TCP 延迟从 Cloudflare 机房测量，不等于你本地设备的 Ping。仅测试你拥有或获准测试的目标；不支持网段扫描。</div>
+          <div class="query-row">
+            <div class="query-note">安全情报按不同 IP 计费；TCP 检测按 IP:端口分别测试。<br>两项检测可以单独选择，也可以同时执行。</div>
+            <button id="queryBtn" class="btn btn-primary query-btn" disabled>开始双重检测</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title"><h3><span class="step">3</span>分数怎么来的？</h3></div>
+          <div class="formula">安全性：纯净度分（0–100）<br>可用性：TCP 成功率 + 建连中位延迟 + 延迟波动</div>
+          <p class="small muted" style="margin:11px 0 8px">分数方向与常见纯净度网站一致：100 越干净，0 风险证据越强。IP 级直接滥用证据权重最高；公司/ASN 滥用比例按对数曲线扣分；Tor、代理、VPN 只按最强一项轻度扣分，机房属性小幅提示，不把它们当成攻击事实。</p>
+          <div class="warning">两项不能合成一个分数。TCP 成功表示从 Cloudflare 到目标 IP:端口完成 TCP 建连；不代表代理协议/TLS 一定可用，也不等于你本地网络延迟。无响应可能是关闭、过滤或路由问题。只测试你拥有或获准测试的目标。</div>
+        </div>
+      </section>
+
+      <section class="right-col">
+        <div id="progressCard" class="card progress-card">
+          <strong id="progressTitle">正在查询……</strong>
+          <div class="progress-track"><div class="progress-bar"></div></div>
+          <div id="progressText" class="small muted">请求已发送到你的 Cloudflare Worker。Worker 正在按每组最多 100 个 IP 查询。</div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <h3>筛查结果</h3>
+            <span id="resultStatus" class="badge gray">等待查询</span>
+          </div>
+          <div class="stats">
+            <div class="stat"><div id="statTotal" class="number">0</div><div class="label">输入节点数</div></div>
+            <div class="stat"><div id="statDirect" class="number" style="color:var(--red)">0</div><div class="label">IP 级直接滥用</div></div>
+            <div class="stat"><div id="statHigh" class="number" style="color:var(--amber)">0</div><div class="label">纯净度低于 65</div></div>
+            <div class="stat"><div id="statNoScore" class="number">0</div><div class="label">无安全评分 / 查询失败</div></div>
+            <div class="stat"><div id="statTcpOpen" class="number" style="color:var(--green)">0</div><div class="label">TCP 全部测试成功</div></div>
+          </div>
+
+          <div class="result-toolbar">
+            <div class="toolbar-left">
+              <input id="searchInput" class="toolbar-input" placeholder="搜索 IP、国家、运营商、ASN…">
+              <select id="filterSelect" aria-label="筛选结果">
+                <option value="all">显示全部</option>
+                <option value="direct">仅看直接滥用标记</option>
+                <option value="risk">只看纯净度低于 65</option>
+                <option value="scored">只看有分数的</option>
+                <option value="unscored">只看安全数据不足</option>
+                <option value="tcp-open">只看 TCP 全部成功</option>
+                <option value="tcp-failed">只看 TCP 未连通</option>
+              </select>
+            </div>
+            <div class="toolbar-right">
+              <select id="sortSelect" aria-label="排序方式">
+                <option value="score-desc">纯净度：从高到低（较干净优先）</option>
+                <option value="score-asc">纯净度：从低到高（风险优先）</option>
+                <option value="ip-asc">IP：从小到大（文本顺序）</option>
+                <option value="country-asc">国家 / 地区</option>
+                <option value="company-asc">运营商 / 公司</option>
+                <option value="tcp-stability">TCP 成功率：从高到低</option>
+                <option value="tcp-latency">TCP 延迟：从低到高</option>
+              </select>
+              <button id="csvBtn" class="btn btn-light" disabled>导出 CSV</button>
+              <button id="jsonBtn" class="btn btn-light" disabled>导出 JSON</button>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:42px">序号</th>
+                  <th>IP 地址</th>
+                  <th>纯净度分（高=更干净）</th>
+                  <th>TCP 端口状态</th>
+                  <th>建连中位延迟</th>
+                  <th>TCP 成功率</th>
+                  <th>安全评级</th>
+                  <th>主要证据 / 说明</th>
+                  <th>网络特征</th>
+                  <th>运营商 / 公司</th>
+                  <th>ASN</th>
+                  <th>位置</th>
+                </tr>
+              </thead>
+              <tbody id="resultBody">
+                <tr><td colspan="12"><div class="empty"><div class="empty-icon">⌕</div><strong>还没有查询结果</strong>先连接服务器，再输入 IP 或导入 TXT 文件。</div></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="footer-note">安全性与可用性是两个独立维度，不生成误导性的总分。TCP 延迟由 Cloudflare 出口测得，不是用户本地网络 Ping；防火墙、目标限流及 Cloudflare 出口路由可能影响结果。只测试你拥有或获准测试的目标。API URL 由 Worker 读取，域名必须在允许名单中。</div>
+          <div class="foot-links">
+            <a href="https://ipapi.is/developers.html" target="_blank" rel="noopener noreferrer">ipapi.is 接口文档</a>
+            <a href="https://ipapi.is/pricing.html" target="_blank" rel="noopener noreferrer">查询额度与价格</a>
+            <a href="https://developers.cloudflare.com/workers/" target="_blank" rel="noopener noreferrer">Cloudflare Workers 文档</a>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+<script>
+    const $ = (id) => document.getElementById(id);
+    let appPassword = "";
+    let records = [];
+    let rawInputTotal = 0;
+    let connected = false;
+    let apiKeyConfigured = false;
+
+    function validateIPv4(value) {
+      const parts = value.split(".");
+      if (parts.length !== 4) return false;
+      return parts.every((part) => /^\d{1,3}$/.test(part) && !(part.length > 1 && part.startsWith("0")) && Number(part) >= 0 && Number(part) <= 255);
+    }
+    function validateIPv6(value) {
+      if (!value || !value.includes(":" ) || value.includes("%") || (value.match(/::/g) || []).length > 1) return false;
+      let candidate = value;
+      if (candidate.includes(".")) {
+        const p = candidate.lastIndexOf(":");
+        if (p < 0 || !validateIPv4(candidate.slice(p + 1))) return false;
+        const n = candidate.slice(p + 1).split(".").map(Number);
+        candidate = candidate.slice(0, p + 1) + (((n[0] << 8) | n[1]).toString(16)) + ":" + (((n[2] << 8) | n[3]).toString(16));
+      }
+      const compressed = candidate.includes("::");
+      const halves = candidate.split("::");
+      if (halves.length > 2) return false;
+      const groups = [...(halves[0] ? halves[0].split(":") : []), ...(compressed && halves[1] ? halves[1].split(":") : [])];
+      if (!groups.every((g) => /^[0-9a-fA-F]{1,4}$/.test(g))) return false;
+      return compressed ? groups.length < 8 : groups.length === 8;
+    }
+    function isIP(value) { return validateIPv4(value) || validateIPv6(value); }
+
+    function parseEndpoint(token, label, fallbackPort) {
+      let t = String(token || "").trim().replace(/^[({"'`]+|[)},;"'`]+$/g, "");
+      if (!t) return null;
+      let ip = "", port = null;
+      const bracketed = t.match(/^\[([0-9a-fA-F:.]+)\](?::(\d+))?$/);
+      const ipv4Port = t.match(/^((?:\d{1,3}\.){3}\d{1,3}):(\d+)$/);
+      if (bracketed) {
+        ip = bracketed[1]; port = bracketed[2] || null;
+        if (!validateIPv6(ip)) return null;
+      } else if (ipv4Port) {
+        ip = ipv4Port[1]; port = ipv4Port[2];
+        if (!validateIPv4(ip)) return null;
+      } else if (isIP(t)) {
+        ip = t;
+      } else {
+        return null;
+      }
+      if (port !== null) {
+        const n = Number(port);
+        if (!Number.isInteger(n) || n < 1 || n > 65535) return null;
+        port = String(n);
+      } else {
+        port = String(fallbackPort || 443);
+      }
+      const cleanLabel = String(label || "")
+        .replace(/(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?/g, "")
+        .replace(/\[[0-9a-fA-F:]+\](?::\d{1,5})?/g, "")
+        .trim();
+      return { ip, port, label: cleanLabel, original: t };
+    }
+
+    function parseInput() {
+      const text = $("ipInput").value || "";
+      const entries = [];
+      const invalid = [];
+      const urls = [];
+      const uniqueEntries = new Map();
+      const uniqueIps = new Map();
+      let recognized = 0;
+      for (const rawLine of text.split(/\r?\n/)) {
+        const line = rawLine.replace(/^\uFEFF/, "").trim();
+        if (!line || line.startsWith("//") || line.startsWith(";") || line.startsWith("#")) continue;
+        if (/^https:\/\/\S+$/i.test(line)) {
+          if (!urls.includes(line)) urls.push(line);
+          continue;
+        }
+        if (/^http:\/\//i.test(line)) { invalid.push(line + "（API 地址必须使用 HTTPS）"); continue; }
+        const hashAt = line.indexOf("#");
+        const left = (hashAt >= 0 ? line.slice(0, hashAt) : line).trim();
+        const label = hashAt >= 0 ? line.slice(hashAt + 1).trim() : "";
+        if (!left) continue;
+        const tokens = left.split(/[\s,;]+/).filter(Boolean);
+        for (const token of tokens) {
+          const node = parseEndpoint(token, label, $("defaultPort").value);
+          if (!node) { invalid.push(token); continue; }
+          recognized += 1;
+          const endpointKey = node.ip.toLowerCase() + "|" + (node.port || "");
+          if (!uniqueEntries.has(endpointKey)) uniqueEntries.set(endpointKey, node);
+          if (!uniqueIps.has(node.ip.toLowerCase())) uniqueIps.set(node.ip.toLowerCase(), node.ip);
+        }
+      }
+      entries.push(...uniqueEntries.values());
+      return {
+        entries,
+        ips: [...uniqueIps.values()],
+        urls,
+        invalid,
+        duplicates: Math.max(0, recognized - entries.length),
+        recognized,
+      };
+    }
+
+    function refreshPreview() {
+      const p = parseInput();
+      $("validCount").textContent = p.entries.length;
+      $("uniqueIpCount").textContent = p.ips.length;
+      $("apiCount").textContent = p.urls.length;
+      $("invalidCount").textContent = p.invalid.length;
+      $("duplicateCount").textContent = p.duplicates;
+      const securityWanted = $("securityCheck").checked;
+      const tcpWanted = $("availabilityCheck").checked;
+      const tcpTooMany = tcpWanted && p.entries.length > 100;
+      const keyMissing = securityWanted && !apiKeyConfigured;
+      const canStart = connected && (securityWanted || tcpWanted) && (p.entries.length > 0 || p.urls.length > 0) && p.invalid.length === 0 && p.urls.length <= 5 && (!securityWanted || p.ips.length <= 1000) && !tcpTooMany && !keyMissing;
+      $("queryBtn").disabled = !canStart;
+      if (p.urls.length > 5) $("queryBtn").title = "一次最多读取 5 个 API 地址。";
+      else if (p.invalid.length) $("queryBtn").title = "请先修正格式错误的项目。";
+      else if (securityWanted && p.ips.length > 1000) $("queryBtn").title = "安全情报一次最多查询 1,000 个不同 IP。";
+      else if (tcpTooMany) $("queryBtn").title = "TCP 连通性一次最多检测 100 个节点，请分批。";
+      else if (keyMissing) $("queryBtn").title = "要检测 IP 安全性，请先在 Cloudflare 配置 IPAPI_KEY；或者先取消安全性检测。";
+      else if (!securityWanted && !tcpWanted) $("queryBtn").title = "至少选择一项检测。";
+      else $("queryBtn").title = "开始所选检测";
+    }
+
+    function setConnection(ok, message) {
+      connected = ok;
+      $("connectionDot").className = "status-dot" + (ok ? " ok" : " bad");
+      $("connectionText").textContent = ok ? "已连接安全查询服务器" : "尚未连接服务器";
+      $("authMessage").className = "auth-message " + (ok ? "good" : "bad");
+      $("authMessage").textContent = message;
+      $("connectBtn").textContent = ok ? "已连接" : "连接";
+      refreshPreview();
+    }
+
+    async function connect() {
+      const password = $("appPassword").value;
+      if (!password) { setConnection(false, "请先输入 Cloudflare 中设置的 APP_PASSWORD。它不是 ipapi.is 的 API 密钥。"); return; }
+      $("connectBtn").disabled = true; $("connectBtn").textContent = "连接中…";
+      try {
+        const response = await fetch("/api/health", { headers: { "Authorization": "Bearer " + password } });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.error || `连接失败（HTTP ${response.status}）`);
+        apiKeyConfigured = Boolean(payload.apiKeyConfigured);
+        appPassword = password;
+        setConnection(true, apiKeyConfigured
+          ? "连接成功。口令只保存在当前网页内存中，刷新页面后需要重新输入。"
+          : "连接成功，但还没有配置 IPAPI_KEY。可以先进行 TCP 端口检测；如需 IP 安全情报，请在 Cloudflare 添加该 Secret。");
+      } catch (error) {
+        appPassword = ""; apiKeyConfigured = false; setConnection(false, error.message || "连接失败，请检查访问口令。");
+      } finally { $("connectBtn").disabled = false; $("connectBtn").textContent = connected ? "已连接" : "连接"; }
+    }
+
+    async function resolveApiUrls(urls) {
+      if (!urls.length) return;
+      if (urls.length > 5) throw new Error("一次最多读取 5 个 API 地址。");
+      $("progressCard").classList.add("show");
+      $("progressTitle").textContent = `正在读取 ${urls.length} 个 API 地址……`;
+      $("progressText").textContent = "Worker 会检查 HTTPS 和域名允许名单，再读取纯文本节点列表。";
+      const response = await fetch("/api/import-sources", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Authorization": "Bearer " + appPassword },
+        body: JSON.stringify({ urls })
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || `读取 API 地址失败（HTTP ${response.status}）`);
+      const current = $("ipInput").value.split(/\r?\n/).filter((line) => !/^\s*https:\/\/\S+\s*$/i.test(line));
+      const imported = [];
+      for (const item of (payload.sources || [])) {
+        imported.push(`# 已读取 API 来源：${item.url}`);
+        imported.push(item.text || "");
+      }
+      $("ipInput").value = [...current, ...imported].filter((v) => v !== "").join("\n");
+      refreshPreview();
+    }
+
+    function badge(label, color = "gray") {
+      const span = document.createElement("span"); span.className = "badge " + color; span.textContent = label; return span;
+    }
+    function cell(text, className = "") {
+      const td = document.createElement("td"); if (className) td.className = className;
+      td.textContent = text === null || text === undefined || text === "" ? "—" : String(text); return td;
+    }
+    function getFlags(data) {
+      const list = []; if (!data) return list;
+      if (data.is_abuser === true) list.push(["IP 直接滥用", "red"]);
+      if (data.is_tor === true) list.push(["Tor", "orange"]);
+      if (data.is_proxy === true) list.push(["代理", "amber"]);
+      if (data.is_vpn === true) list.push(["VPN", "blue"]);
+      if (data.is_datacenter === true) list.push(["机房 / 托管", "blue"]);
+      if (data.is_crawler) list.push([typeof data.is_crawler === "string" ? "爬虫：" + data.is_crawler : "爬虫", "gray"]);
+      if (data.is_mobile === true) list.push(["移动网络", "gray"]);
+      if (data.is_satellite === true) list.push(["卫星网络", "gray"]);
+      if (data.is_anycast === true) list.push(["Anycast", "gray"]);
+      if (data.is_bogon === true) list.push(["非公网", "gray"]);
+      return list;
+    }
+    function sortRecords(source) {
+      const list = [...source], mode = $("sortSelect").value;
+      const val = (r) => r.score === null || r.score === undefined ? null : Number(r.score);
+      list.sort((a, b) => {
+        const x = val(a), y = val(b);
+        if (mode === "score-desc" || mode === "score-asc") {
+          if (x === null && y !== null) return 1;
+          if (x !== null && y === null) return -1;
+          if (x === null && y === null) return a.ip.localeCompare(b.ip);
+          return mode === "score-desc" ? y - x : x - y;
+        }
+        if (mode === "ip-asc") return a.ip.localeCompare(b.ip) || Number(a.port || 0) - Number(b.port || 0);
+        if (mode === "country-asc") return String(a.data?.location?.country || "").localeCompare(String(b.data?.location?.country || "")) || a.ip.localeCompare(b.ip);
+        if (mode === "company-asc") return String(a.data?.company?.name || "").localeCompare(String(b.data?.company?.name || "")) || a.ip.localeCompare(b.ip);
+        if (mode === "tcp-stability") return (Number(b.portCheck?.successRate ?? -1) - Number(a.portCheck?.successRate ?? -1)) || a.ip.localeCompare(b.ip);
+        if (mode === "tcp-latency") {
+          const x = a.portCheck?.medianMs, y = b.portCheck?.medianMs;
+          if (x == null && y != null) return 1; if (x != null && y == null) return -1;
+          return (x ?? Infinity) - (y ?? Infinity);
+        }
+        return 0;
+      });
+      return list;
+    }
+    function getFilteredRecords() {
+      const query = $("searchInput").value.trim().toLowerCase(), filter = $("filterSelect").value;
+      return sortRecords(records.filter((r) => {
+        const d = r.data || {};
+        const hay = [r.ip, r.port, r.label, d.company?.name, d.asn?.org, d.asn?.descr, d.location?.country, d.location?.city, d.location?.state].filter(Boolean).join(" ").toLowerCase();
+        if (query && !hay.includes(query)) return false;
+        if (filter === "direct" && d.is_abuser !== true) return false;
+        if (filter === "risk" && !(r.score !== null && r.score < 65)) return false;
+        if (filter === "scored" && r.score === null) return false;
+        if (filter === "unscored" && r.score !== null) return false;
+        if (filter === "tcp-open" && r.portCheck?.status !== "稳定可达") return false;
+        if (filter === "tcp-failed" && !(r.portCheck && r.portCheck.successes === 0)) return false;
+        return true;
+      }));
+    }
+
+    function renderResults() {
+      const directCount = records.filter((r) => r.data?.is_abuser === true).length;
+      const lowCount = records.filter((r) => r.score !== null && r.score < 65).length;
+      const noScoreCount = records.filter((r) => r.score === null || r.score === undefined || r.error).length;
+      const tcpOpenCount = records.filter((r) => r.portCheck?.status === "稳定可达").length;
+      $("statTcpOpen").textContent = tcpOpenCount;
+      $("statTotal").textContent = records.length;
+      $("statDirect").textContent = directCount;
+      $("statHigh").textContent = lowCount;
+      $("statNoScore").textContent = noScoreCount;
+      $("csvBtn").disabled = records.length === 0; $("jsonBtn").disabled = records.length === 0;
+      $("resultStatus").textContent = records.length ? `${records.length} 条节点结果` : "等待查询";
+      $("resultStatus").className = "badge " + (records.length ? "blue" : "gray");
+      const body = $("resultBody"); body.replaceChildren();
+      const shown = getFilteredRecords();
+      if (!shown.length) {
+        const tr = document.createElement("tr"), td = document.createElement("td"); td.colSpan = 12;
+        const empty = document.createElement("div"); empty.className = "empty";
+        empty.innerHTML = '<div class="empty-icon">⌕</div><strong>没有符合条件的结果</strong>尝试调整搜索文字或筛选条件。';
+        td.appendChild(empty); tr.appendChild(td); body.appendChild(tr); return;
+      }
+      shown.forEach((r, index) => {
+        const d = r.data || {}, tr = document.createElement("tr");
+        tr.appendChild(cell(index + 1));
+        const ipTd = document.createElement("td"), ipMain = document.createElement("div"); ipMain.className = "ip-cell"; ipMain.textContent = r.ip; ipTd.appendChild(ipMain);
+        if (r.port) { const port = document.createElement("div"); port.className = "ip-sub"; port.textContent = "端口：" + r.port; ipTd.appendChild(port); }
+        if (r.label) { const label = document.createElement("div"); label.className = "ip-sub"; label.textContent = r.label; ipTd.appendChild(label); }
+        tr.appendChild(ipTd);
+
+        const scoreTd = document.createElement("td");
+        if (r.score === null || r.score === undefined) { const s = document.createElement("span"); s.className = "score na"; s.textContent = "数据不足"; scoreTd.appendChild(s); }
+        else { const s = document.createElement("span"); s.className = "score " + (r.score >= 80 ? "good" : r.score >= 45 ? "mid" : "bad"); s.textContent = Number(r.score).toFixed(1); scoreTd.appendChild(s); }
+        tr.appendChild(scoreTd);
+
+        const tcp = r.portCheck;
+        const tcpStatusTd = document.createElement("td");
+        if (!tcp) tcpStatusTd.appendChild(badge("未检测", "gray"));
+        else tcpStatusTd.appendChild(badge(tcp.status || "检测失败", tcp.status === "稳定可达" ? "green" : tcp.status === "间歇可达" ? "amber" : "red"));
+        if (tcp?.error) { const extra = document.createElement("div"); extra.className = "ip-sub"; extra.textContent = tcp.error; tcpStatusTd.appendChild(extra); }
+        tr.appendChild(tcpStatusTd);
+        const latencyTd = document.createElement("td");
+        latencyTd.textContent = tcp?.medianMs != null ? `${Number(tcp.medianMs).toFixed(1)} ms` : "—";
+        if (tcp?.jitterMs != null) { const sub = document.createElement("div"); sub.className = "ip-sub"; sub.textContent = `波动范围 ${Number(tcp.jitterMs).toFixed(1)} ms`; latencyTd.appendChild(sub); }
+        tr.appendChild(latencyTd);
+        const stabilityTd = document.createElement("td");
+        stabilityTd.textContent = tcp ? `${tcp.successes}/${tcp.rounds}（${tcp.successRate}%）` : "—";
+        tr.appendChild(stabilityTd);
+
+        const levelTd = document.createElement("td"); levelTd.appendChild(badge(r.level || (r.error ? "查询失败" : "数据不足"), r.levelColor || (r.error ? "red" : "gray"))); tr.appendChild(levelTd);
+
+        const reasonTd = document.createElement("td"); reasonTd.className = "reason";
+        const reason = document.createElement("div"); reason.textContent = r.error || r.scoreBasis || "没有足够的可解释数据。"; reasonTd.appendChild(reason);
+        if (!r.error && r.confidence) reasonTd.appendChild(badge("情报覆盖度：" + r.confidence, r.confidence === "高" ? "green" : r.confidence === "中" ? "blue" : "amber"));
+        if (r.error) reasonTd.appendChild(badge(r.errorCode || "查询失败", "red"));
+        if (r.data) { const details = document.createElement("details"), summary = document.createElement("summary"), pre = document.createElement("pre"); summary.textContent = "查看原始数据"; pre.textContent = JSON.stringify(r.data, null, 2); details.append(summary, pre); reasonTd.appendChild(details); }
+        tr.appendChild(reasonTd);
+
+        const flagsTd = document.createElement("td"), flags = getFlags(d);
+        if (flags.length) flags.forEach(([label, color]) => flagsTd.appendChild(badge(label, color))); else flagsTd.textContent = r.error ? "—" : "未检出这些特征";
+        tr.appendChild(flagsTd);
+
+        const companyTd = document.createElement("td"), companyName = document.createElement("div"), companyType = document.createElement("div");
+        companyName.textContent = d.company?.name || "—"; companyType.className = "muted small"; companyType.textContent = d.company?.type || ""; companyTd.append(companyName, companyType);
+        if (r.companyPercent !== null && r.companyPercent !== undefined) { const rate = document.createElement("div"); rate.className = "muted small"; rate.textContent = `网络滥用比例 ${Number(r.companyPercent).toFixed(2)}%`; companyTd.appendChild(rate); }
+        tr.appendChild(companyTd);
+
+        const asnTd = document.createElement("td"), asnName = document.createElement("div"), asnOrg = document.createElement("div");
+        asnName.textContent = d.asn?.asn ? `AS${d.asn.asn}` : "—"; asnOrg.className = "muted small"; asnOrg.textContent = d.asn?.org || d.asn?.descr || ""; asnTd.append(asnName, asnOrg);
+        if (r.asnPercent !== null && r.asnPercent !== undefined) { const rate = document.createElement("div"); rate.className = "muted small"; rate.textContent = `网络滥用比例 ${Number(r.asnPercent).toFixed(2)}%`; asnTd.appendChild(rate); }
+        tr.appendChild(asnTd);
+        const loc = d.location ? [d.location.country, d.location.state, d.location.city].filter(Boolean).join(" / ") : "—"; tr.appendChild(cell(loc));
+        body.appendChild(tr);
+      });
+    }
+
+    async function runQuery() {
+      if (!connected) return;
+      const doSecurity = $("securityCheck").checked;
+      const doTcp = $("availabilityCheck").checked;
+      if (!doSecurity && !doTcp) { alert("请至少选择一项检测。"); return; }
+      $("queryBtn").disabled = true; $("progressCard").classList.add("show");
+      try {
+        let parsed = parseInput();
+        if (parsed.invalid.length) throw new Error("输入中有格式不正确的项目，请先修正：\n" + parsed.invalid.slice(0, 15).join("\n"));
+        if (parsed.urls.length) {
+          $("progressTitle").textContent = "正在读取节点 API 地址……";
+          await resolveApiUrls(parsed.urls);
+          parsed = parseInput();
+        }
+        if (parsed.invalid.length) throw new Error("API 返回内容中有无法识别的项目，请检查导入结果：\n" + parsed.invalid.slice(0, 15).join("\n"));
+        if (!parsed.entries.length) throw new Error("没有找到可检测的节点。");
+        if (doSecurity && parsed.ips.length > 1000) throw new Error("IP 安全情报一次最多查询 1,000 个不同 IP，请分批导入。");
+        if (doTcp && parsed.entries.length > 100) throw new Error("TCP 连通性一次最多检测 100 个 IP:端口节点。可以保留安全检测，或拆成多个批次进行 TCP 测试。");
+        if (doSecurity && !apiKeyConfigured) throw new Error("尚未配置 IPAPI_KEY。请在 Cloudflare 添加 Secret，或取消勾选 IP 安全性检测。");
+        const rounds = Number($("probeRounds").value);
+        const timeoutMs = Number($("probeTimeout").value);
+        const accepted = confirm(`识别到 ${parsed.entries.length} 个节点、${parsed.ips.length} 个不同 IP。\n\n${doSecurity ? `IP 安全情报：预计消耗 ${parsed.ips.length} 次查询额度。` : "IP 安全情报：跳过。"}\n${doTcp ? `TCP 可用性：每个节点重复 ${rounds} 次，共最多 ${parsed.entries.length * rounds} 次连接测试；未写端口使用 ${$("defaultPort").value}。` : "TCP 可用性：跳过。"}\n\nTCP 测量位置是 Cloudflare，不是你当前电脑。仅测试你拥有或获准测试的目标。\n\n现在开始吗？`);
+        if (!accepted) return;
+
+        let byIp = new Map();
+        if (doSecurity) {
+          $("progressTitle").textContent = `正在查询 ${parsed.ips.length} 个 IP 的安全情报……`;
+          $("progressText").textContent = "安全情报来自 ipapi.is；同一个 IP 的多个端口只查询一次。";
+          const response = await fetch("/api/lookup", {
+            method: "POST", headers: { "Content-Type": "application/json", "Authorization": "Bearer " + appPassword },
+            body: JSON.stringify({ ips: parsed.ips })
+          });
+          const payload = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(payload.error || `IP 安全情报查询失败（HTTP ${response.status}）`);
+          byIp = new Map((payload.results || []).map((x) => [String(x.ip).toLowerCase(), x]));
+        }
+
+        records = parsed.entries.map((entry) => {
+          const base = doSecurity
+            ? (byIp.get(entry.ip.toLowerCase()) || { ip: entry.ip, score: null, level: "查询失败", levelColor: "red", error: "服务端没有返回该 IP 的安全情报。" })
+            : { ip: entry.ip, score: null, level: "未检测", levelColor: "gray", scoreBasis: "本次未选择 IP 安全情报检测。", confidence: "未检测", data: null };
+          return { ...base, ip: entry.ip, port: Number(entry.port || $("defaultPort").value), label: entry.label, original: entry.original, portCheck: null };
+        });
+
+        let tcpMeta = null;
+        if (doTcp) {
+          $("progressTitle").textContent = `正在测试 ${records.length} 个 TCP 端口……`;
+          $("progressText").textContent = `每个端口重复 ${rounds} 次；Cloudflare 单个请求最多并发 6 条出站 TCP 连接，工具会使用较低并发。`;
+          const endpoints = records.map((r) => ({ ip: r.ip, port: r.port }));
+          const response = await fetch("/api/port-check", {
+            method: "POST", headers: { "Content-Type": "application/json", "Authorization": "Bearer " + appPassword },
+            body: JSON.stringify({ endpoints, rounds, timeoutMs })
+          });
+          const payload = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(payload.error || `TCP 端口检测失败（HTTP ${response.status}）`);
+          const byEndpoint = new Map((payload.results || []).map((x) => [`${String(x.ip).toLowerCase()}|${Number(x.port)}`, x]));
+          records = records.map((r) => ({ ...r, portCheck: byEndpoint.get(`${r.ip.toLowerCase()}|${r.port}`) || { status: "检测失败", successes: 0, rounds, successRate: 0, error: "没有收到该节点的 TCP 测试结果。" } }));
+          tcpMeta = payload.meta;
+        }
+        rawInputTotal = parsed.recognized;
+        const directCount = records.filter((r) => r.data?.is_abuser === true).length;
+        const tcpGood = records.filter((r) => r.portCheck?.status === "稳定可达").length;
+        $("progressTitle").textContent = `检测完成：${records.length} 个节点；IP 直接滥用 ${directCount} 个；TCP 全部成功 ${tcpGood} 个`;
+        $("progressText").textContent = `${doSecurity ? `查询 ${parsed.ips.length} 个不同 IP 的安全情报。` : "未执行 IP 安全情报查询。"} ${tcpMeta ? `TCP 测试 ${tcpMeta.checked} 个端点、${tcpMeta.attempts} 次连接尝试，耗时 ${(Number(tcpMeta.elapsedMs || 0) / 1000).toFixed(1)} 秒。` : "未执行 TCP 检测。"}`;
+        renderResults();
+      } catch (error) {
+        $("progressTitle").textContent = "检测未完成"; $("progressText").textContent = error.message || "未知错误";
+        alert(error.message || "检测失败");
+      } finally { refreshPreview(); }
+    }
+
+    function csvEscape(value) { const s = value === null || value === undefined ? "" : String(value); return '"' + s.replace(/"/g, '""') + '"'; }
+    function downloadFile(filename, content, mime) {
+      const blob = new Blob(["\ufeff", content], { type: mime }), url = URL.createObjectURL(blob), a = document.createElement("a");
+      a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+    }
+    function exportCSV() {
+      const headers = ["IP", "端口", "地区备注", "纯净度分", "安全评级", "TCP状态", "TCP建连中位数(ms)", "TCP成功次数", "TCP测试次数", "TCP成功率(%)", "TCP延迟波动范围(ms)", "评分依据", "情报覆盖度", "直接滥用标记", "Tor", "代理", "VPN", "机房", "爬虫", "公司", "公司网络滥用比例(%)", "ASN", "ASN组织", "ASN网络滥用比例(%)", "国家", "地区", "城市", "错误"];
+      const rows = records.map((r) => { const d = r.data || {}, p = r.portCheck || {}; return [r.ip, r.port, r.label, r.score, r.level, p.status, p.medianMs, p.successes, p.rounds, p.successRate, p.jitterMs, r.scoreBasis, r.confidence,
+        d.is_abuser, d.is_tor, d.is_proxy, d.is_vpn, d.is_datacenter, d.is_crawler, d.company?.name, r.companyPercent,
+        d.asn?.asn, d.asn?.org, r.asnPercent, d.location?.country, d.location?.state, d.location?.city, r.error]; });
+      downloadFile("IP节点双检测结果.csv", [headers, ...rows].map((row) => row.map(csvEscape).join(",")).join("\r\n"), "text/csv;charset=utf-8");
+    }
+    function exportJSON() {
+      const output = { exportedAt: new Date().toISOString(), scoringModel: "IP cleanliness score is a transparent heuristic; TCP availability is separately reported by successful TCP handshakes, median connect latency and latency range.",
+        warning: "The two dimensions are not combined. TCP timing is measured from Cloudflare's outbound network, not the user's device; it is not ICMP ping, TLS verification, or proxy protocol validation.",
+        inputEntryCount: rawInputTotal, resultCount: records.length, results: records };
+      downloadFile("IP节点双检测结果.json", JSON.stringify(output, null, 2), "application/json;charset=utf-8");
+    }
+
+    $("connectBtn").addEventListener("click", connect);
+    $("appPassword").addEventListener("keydown", (e) => { if (e.key === "Enter") connect(); });
+    $("ipInput").addEventListener("input", refreshPreview);
+    $("securityCheck").addEventListener("change", refreshPreview);
+    $("availabilityCheck").addEventListener("change", refreshPreview);
+    $("defaultPort").addEventListener("change", refreshPreview);
+    $("queryBtn").addEventListener("click", runQuery);
+    $("sampleBtn").addEventListener("click", () => { $("ipInput").value = "8.8.8.8\n1.1.1.1:443#🇺🇸 美国\n123.111.169.70:2053#🇰🇷 韩国\nhttps://youxuan.sjzt.de5.net/edgetunnel/KR?limit=10"; refreshPreview(); });
+    $("clearBtn").addEventListener("click", () => { $("ipInput").value = ""; refreshPreview(); });
+    $("txtFile").addEventListener("change", async (event) => {
+      const file = event.target.files?.[0]; if (!file) return;
+      if (file.size > 2 * 1024 * 1024) { alert("TXT 文件太大，请控制在 2 MB 以内并分批导入。"); event.target.value = ""; return; }
+      try { $("ipInput").value = await file.text(); refreshPreview(); }
+      catch { alert("读取 TXT 文件失败，请将文件保存为 UTF-8 编码后重试。"); }
+      event.target.value = "";
+    });
+    $("sortSelect").addEventListener("change", renderResults);
+    $("filterSelect").addEventListener("change", renderResults);
+    $("searchInput").addEventListener("input", renderResults);
+    $("csvBtn").addEventListener("click", exportCSV); $("jsonBtn").addEventListener("click", exportJSON);
+    refreshPreview();
+  </script>
+</body>
+</html>
