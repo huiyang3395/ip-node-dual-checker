@@ -1,0 +1,14 @@
+IP 节点双检测器 V3.1 本地测试报告
+
+本次修复：
+- 将错误的未声明赋值 `_IPS_PER_JOB = 1000;` 修正为 `const MAX_IPS_PER_JOB = 1000;`
+- 该名称与后续 normalizeInputIps() 使用的 MAX_IPS_PER_JOB 完全一致。
+
+检查结果：
+- Worker JavaScript 模块语法检查：通过
+- TCP 辅助函数模拟测试：10 项通过
+- 输入解析测试：通过（IPv4、IPv6、端口、地区备注、默认端口、HTTPS API 地址）
+- 上限变量引用检查：通过（定义和使用统一为 MAX_IPS_PER_JOB）
+
+限制：
+以上为本地代码与模拟测试。尚未在用户 Cloudflare 账户上实际部署，也未使用真实公网目标验证网络连通性。
